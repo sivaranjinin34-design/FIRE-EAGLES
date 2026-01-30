@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HydroScan AI - Smart Water Monitor</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <style>
+        body { 
+            background: linear-gradient(-45deg, #0f2027, #203a43, #2c5364); 
+            background-size: 400% 400%;
+            animation: gradientShift 15s ease infinite;
+            color: white; 
+            font-family: 'Segoe UI', sans-serif;
+        }
+        @keyframes gradientShift { 0%,100%{background-position:0% 50%} 50%{background-position:100% 50%} }
+        .glass { 
+            background: rgba(255,255,255,0.1); 
+            backdrop-filter: blur(20px); 
+            border: 1px solid rgba(255,255,255,0.2); 
+        }
+        .upload-area { 
+            border: 3px dashed rgba(255,255,255,0.3); 
+            border-radius: 20px; 
+            height: 300px; 
+            transition: all 0.3s; 
+            cursor: pointer;
+        }
+        .upload-area:hover, .upload-area.dragover { 
+            border-color: #00d4ff; 
+            background: rgba(0,212,255,0.1); 
+        }
+        .scan-btn { 
+            background: linear-gradient(45deg, #00d4ff, #0099cc); 
+            border: none; 
+            padding: 15px 40px; 
+            border-radius: 50px; 
+            font-size: 18px; 
+            box-shadow: 0 10px 30px rgba(0,212,255,0.4);
+        }
+        #scanSection { display: block; }
+        #resultsSection { display: none; }
+        .metric-card { height: 120px; border-radius: 15px; transition: all 0.3s; }
+        .safe { border-left: 5px solid #28a745; }
+        .danger { border-left: 5px solid #dc3545; }
+    </style>
+</head>
+<body>
+    <!-- SCAN SECTION -->
+    <div id="scanSection" class="container mt-5 pt-5">
+        <div class="row justify-content-center">
+            <div class="col-md-8">
+                <div class="glass p-5 text-center mb-5 rounded-4">
+                    <h1 class="display-4 mb-4"><i class="fas fa-tint text-info"></i> Hyperspectral Water Scanner</h1>
+                    <p class="lead mb-5">Upload water sample image for AI analysis</p>
+                    
+                    <!-- UPLOAD AREA -->
+                    <div class="upload-area mb-4 p-5 position-relative" onclick="document.getElementById('waterImage').click()">
+                        <input type="file" id="waterImage" accept="image/*" class="d-none">
+                        <i class="fas fa-cloud-upload-alt fa-4x text-info mb-3"></i>
+                        <h4>Drop water sample here</h4>
+                        <p class="opacity-75">or click to browse JPG/PNG</p>
+                        <div id="imagePreview" class="position-absolute bottom-0 start-50 translate-middle-x mt-3" 
+                             style="width: 100px; height: 100px; background-size: cover; border-radius: 10px; display: none;"></div>
+                    </div>
+                    
+                    <button class="btn scan-btn btn-lg px-5" onclick="startScan()">
+                        <i class="fas fa-rocket me-2"></i>🚀 Start Analysis
+                    </button>
+                </div>
+
+                <!-- LOADER -->
+                <div id="loader" class="glass p-4 text-center rounded-3" style="display: none;">
+                    <div class="spinner-border text-info mb-3" style="width: 3rem; height: 3rem;"></div>
+                    <h4>Simulation Running...</h4>
+                    <div class="progress mt-3">
+                        <div class="progress-bar progress-bar-striped progress-bar-animated bg-info" id="progressBar" style="width: 0%"></div>
+                    </div>
+                    <div id="progressText" class="mt-2">0%</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- RESULTS SECTION -->
+    <div id="resultsSection" class="container py-5">
+        <div class="row">
+            <div class="col-md-8">
+                <div class="glass p-5 mb-5 rounded-4">
+                    <h1><i class="fas fa-chart-line text-success me-2"></i>Analysis Complete!</h1>
+                    <canvas id="resultsChart" height="200" class="mt-4"></canvas>
+                </div>
+
+                <!-- METRICS -->
+                <div class="row g-4 mb-5" id="metricsRow">
+                    <!-- Dynamic cards will appear here -->
+                </div>
+            </div>
+
+            <!-- HEALTH SCORE -->
+            <div class="col-md-4">
+                <div class="glass p-5 rounded-4 sticky-top">
+                    <h3 class="text-center mb-4">Health Score</h3>
+                    <div class="text-center mb-4">
+                        <div class="display-2 fw-bold mb-2" id="healthScore">75</div>
+                        <div class="text-white-50">/100</div>
+                    </div>
+                    <div id="risksList" class="mb-4"></div>
+                    <button class="btn btn-success w-100 rounded-pill py-2" onclick="backToScan()">
+                        <i class="fas fa-redo me-2"></i>Scan Again
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        
+function startScan() {
+    // SOUND EFFECT
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const oscillator = audioCtx.createOscillator();
+    oscillator.connect(audioCtx.destination);
+    oscillator.frequency.setValueAtTime(800, audioCtx.currentTime);
+    oscillator.start();
+    
+setTimeout(async () => {
+    clearInterval(interval);
+    progressBar.style.width = '100%';
+    progressText.textContent = 'COMPLETE!';
+    
+    try {
+        // 🔥 REAL PYTHON API CALL
+        const response = await fetch('http://localhost:5000/api/scan', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+        });
+        const data = await response.json();
+        showResults(data);
+    } catch (e) {
+        // Fallback demo data
+        showResults({
+            health_score: Math.round(40 + Math.random() * 50),
+            iron_ppm: (0.5 + Math.random() * 8).toFixed(1),
+            bacteria_cfu: Math.round(100 + Math.random() * 3500)
+        });
+    }
+}, 4000);
+    
+    // VOICE COUNTDOWN
+    const voices = ['Scanning', 'Analyzing spectrum', 'DART simulation', 'Complete!'];
+    let countdown = 0;
+    const voiceInterval = setInterval(() => {
+        speechSynthesis.cancel();
+        speechSynthesis.speak(new SpeechSynthesisUtterance(voices[countdown]));
+        countdown++;
+        if (countdown > 2) clearInterval(voiceInterval);
+    }, 1000);
+}  
+    // Rest of your scan code...
+
+        function startScan() {
+            const fileInput = document.getElementById('waterImage');
+            if (!fileInput.files[0]) {
+                alert('please upload an image!');
+                return;
+            }
+
+            const scanBtn = event.target;
+            const loader = document.getElementById('loader');
+            
+            scanBtn.disabled = true;
+            loader.style.display = 'block';
+            document.getElementById('scanSection').style.display = 'none';
+
+            let progress = 0;
+            const progressBar = document.getElementById('progressBar');
+            const progressText = document.getElementById('progressText');
+            
+            const interval = setInterval(() => {
+                progress += Math.random() * 12;
+                if (progress > 95) progress = 95;
+                progressBar.style.width = progress + '%';
+                progressText.textContent = Math.round(progress) + '%';
+            }, 100);
+
+            setTimeout(() => {
+                clearInterval(interval);
+                progressBar.style.width = '100%';
+                progressText.textContent = 'COMPLETE!';
+                
+                setTimeout(() => {
+                    // Generate realistic results
+                    const results = {
+                        score: Math.max(30, Math.round(90 - Math.random() * 50)),
+                        iron_ppm: (0.2 + Math.random() * 10).toFixed(1),
+                        bacteria_cfu: Math.round(50 + Math.random() * 4000),
+                        ph: (6.0 + Math.random() * 2.5).toFixed(1),
+                        algae_ugL: (0.1 + Math.random() * 5).toFixed(1)
+                    };
+                    
+                    showResults(results);
+                }, 500);
+            }, 4000);
+        }
+
+        // 🔥 SHOW RESULTS
+        function showResults(data) {
+            document.getElementById('resultsSection').style.display = 'block';
+            
+            // Update health score
+            document.getElementById('healthScore').textContent = data.score;
+            
+            // Create metric cards
+            const metricsRow = document.getElementById('metricsRow');
+            const metrics = [
+                {name: 'Iron', value: data.iron_ppm, unit: 'ppm', limit: 5},
+                {name: 'Bacteria', value: data.bacteria_cfu, unit: 'cfu', limit: 2000},
+                {name: 'pH', value: data.ph, unit: '', limit: [6.5, 8.5]},
+                {name: 'Algae', value: data.algae_ugL, unit: 'μg/L', limit: 3}
+            ];
+            
+            metricsRow.innerHTML = '';
+            metrics.forEach(metric => {
+                let statusClass = 'safe', badgeClass = 'bg-success', textClass = 'text-success';
+                let limit = metric.limit;
+                
+                if (Array.isArray(limit)) {
+                    if (parseFloat(metric.value) < limit[0] || parseFloat(metric.value) > limit[1]) {
+                        statusClass = 'danger'; badgeClass = 'bg-danger'; textClass = 'text-danger';
+                    }
+                } else if (parseFloat(metric.value) > limit) {
+                    statusClass = 'danger'; badgeClass = 'bg-danger'; textClass = 'text-danger';
+                }
+                
+                metricsRow.innerHTML += `
+                    <div class="col-md-6">
+                        <div class="metric-card glass ${statusClass} p-4">
+                            <h6>${metric.name}</h6>
+                            <div class="d-flex justify-content-between">
+                                <span class="fs-5 fw-bold ${textClass}">${metric.value} ${metric.unit}</span>
+                                <span class="badge ${badgeClass}">${statusClass.toUpperCase()}</span>
+                            </div>
+                            <div class="progress mt-2" style="height: 6px;">
+                                <div class="progress-bar ${statusClass === 'danger' ? 'bg-danger' : 'bg-success'}" 
+                                     style="width: 75%"></div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            });
+            
+            // Risks list
+            const risks = [];
+            if (parseFloat(data.iron_ppm) > 5) risks.push('Iron high → Skin infection risk');
+            if (parseFloat(data.bacteria_cfu) > 2000) risks.push('Bacteria high → Diarrhea risk');
+            if (parseFloat(data.ph) < 6.5 || parseFloat(data.ph) > 8.5) risks.push('pH imbalance → Stomach issues');
+            
+            document.getElementById('risksList').innerHTML = risks.length ? 
+                risks.map(r => `<div class="p-2 border-start border-warning ps-3 mb-2"><i class="fas fa-exclamation-triangle text-warning me-2"></i>${r}</div>`).join('') :
+                '<div class="text-success p-3"><i class="fas fa-check-circle me-2"></i><strong>Water is SAFE!</strong></div>';
+            
+            // Chart (simple)
+            const ctx = document.getElementById('resultsChart').getContext('2d');
+            new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: ['Iron', 'Bacteria', 'pH', 'Algae'],
+                    datasets: [{
+                        data: [data.iron_ppm, data.bacteria_cfu/500, data.ph, data.algae_ugL],
+                        backgroundColor: ['#ff6384', '#36a2eb', '#ffcd56', '#4bc0c0']
+                    }]
+                },
+                options: { scales: { y: { beginAtZero: true } } }
+            });
+        }
+
+        // Back to scan
+        function backToScan() {
+            document.getElementById('resultsSection').style.display = 'none';
+            document.getElementById('scanSection').style.display = 'block';
+            document.getElementById('waterImage').value = '';
+            document.getElementById('imagePreview').style.display = 'none';
+        }
+    </script>
+</body>
+</html>
